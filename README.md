@@ -1,8 +1,14 @@
 # Diptych Metropolis
 
+![A snowbound skyline at sunset, generated entirely in-browser from a painted diptych](press/hero.jpg)
+
 **▶ Try it live: https://waywardtech.github.io/diptych-metropolis/** (desktop, phone, Cardboard-style viewer or WebXR headset)
 
 A virtual city grown from a painting.
+
+*You tap the screen. Nothing announces itself. Your point of view turns, on
+its own, toward a glass elevator waiting at the corner — and the floor
+begins to climb.*
 
 This project translates an abstract mixed-media diptych into an explorable WebXR
 world: the paintings' vertical bands become painted skyscraper facades, their
