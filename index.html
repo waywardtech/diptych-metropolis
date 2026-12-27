@@ -411,38 +411,57 @@ AFRAME.registerComponent('stereo-sbs', {
     btn.style.cssText='position:fixed;bottom:78px;right:12px;z-index:99999;'+
       'padding:10px 14px;background:#0d1420cc;color:#ffdca0;border:1px solid #ffdca0;'+
       'border-radius:8px;font:bold 14px sans-serif;';
-    btn.addEventListener('click', async (ev)=>{
-      ev.stopPropagation();
-      if (!this.enabled &&
-          typeof DeviceOrientationEvent!=='undefined' &&
-          DeviceOrientationEvent.requestPermission){
-        try{ await DeviceOrientationEvent.requestPermission(); }catch(e){}
+    // A request can resolve after the tab hides or the viewer exits.
+    // Keep a single pending request and check current intent on completion.
+    let lock=null, pending=false, ownsFullscreen=false;
+    const wantsLock=()=>this.enabled && document.visibilityState==='visible';
+    const syncLock=async ()=>{
+      if (!wantsLock()){
+        const old=lock;
+        lock=null;
+        if (old) await old.release().catch(()=>{});
+        return;
       }
+      if (pending || (lock && !lock.released) || !navigator.wakeLock) return;
+      pending=true;
+      try{
+        const next=await navigator.wakeLock.request('screen');
+        if (wantsLock()) lock=next;
+        else await next.release();
+      }catch{ /* Screen wake lock is optional. */ }
+      finally{ pending=false; }
+    };
+    const leaveFullscreen=()=>{
+      if (ownsFullscreen && document.fullscreenElement===document.documentElement)
+        document.exitFullscreen().catch(()=>{});
+      ownsFullscreen=false;
+    };
+    document.addEventListener('visibilitychange', syncLock);
+    document.addEventListener('fullscreenchange', ()=>{
+      if (document.fullscreenElement!==document.documentElement) ownsFullscreen=false;
+    });
+    btn.setAttribute('aria-pressed','false');
+    btn.addEventListener('click', (ev)=>{
+      ev.stopPropagation();
       this.enabled=!this.enabled;
       btn.textContent=this.enabled ? 'EXIT 3D' : '3D SBS';
-      // keep the screen awake while the phone is in the headset (iOS 16.4+)
+      btn.setAttribute('aria-pressed',String(this.enabled));
+      void syncLock();
+      if (!this.enabled){ leaveFullscreen(); return; }
+      // Start gesture-gated requests directly from the tap, without waiting
+      // for sensor permission or a wake lock to settle.
       try{
-        if (this.enabled){
-          if (navigator.wakeLock)
-            this.wakeLock = await navigator.wakeLock.request('screen');
-          if (!this._visHandler){
-            this._visHandler = async ()=>{
-              if (this.enabled && document.visibilityState==='visible' && navigator.wakeLock){
-                try{ this.wakeLock = await navigator.wakeLock.request('screen'); }catch(e){}
-              }
-            };
-            document.addEventListener('visibilitychange', this._visHandler);
-          }
-        } else if (this.wakeLock){
-          this.wakeLock.release().catch(()=>{}); this.wakeLock=null;
+        if (typeof DeviceOrientationEvent!=='undefined' && DeviceOrientationEvent.requestPermission)
+          DeviceOrientationEvent.requestPermission().catch(()=>{});
+      }catch{ /* Touch navigation remains available. */ }
+      try{
+        if (!document.fullscreenElement && document.documentElement.requestFullscreen){
+          document.documentElement.requestFullscreen().then(()=>{
+            ownsFullscreen=true;
+            if (!this.enabled) leaveFullscreen();
+          }).catch(()=>{});
         }
-      }catch(e){}
-      try{
-        if (this.enabled && document.documentElement.requestFullscreen)
-          document.documentElement.requestFullscreen().catch(()=>{});
-        else if (!this.enabled && document.fullscreenElement)
-          document.exitFullscreen().catch(()=>{});
-      }catch(e){}
+      }catch{ /* Split view also works without fullscreen. */ }
     });
     document.body.appendChild(btn);
 
