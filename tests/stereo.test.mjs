@@ -9,7 +9,7 @@ const end = html.indexOf("AFRAME.registerComponent('perf-tune'", start);
 assert.ok(start >= 0 && end > start);
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-function setup() {
+function setup(screen = {}) {
   const document = new EventTarget();
   const button = Object.assign(new EventTarget(), {style: {}, setAttribute() {}});
   const pending = [];
@@ -21,7 +21,7 @@ function setup() {
   let component;
   class Stub {}
   const context = {
-    document, navigator, screen: {}, window: new EventTarget(),
+    document, navigator, screen, window: new EventTarget(),
     THREE: {StereoCamera:Stub, Vector3:Stub, Euler:Stub, Quaternion:Stub, MathUtils:{degToRad:n=>n}},
     AFRAME: {registerComponent: (_, definition) => {component = definition;}},
   };
@@ -92,4 +92,40 @@ test('exit undoes delayed fullscreen without closing pre-existing fullscreen', a
   ui.click();
   ui.click();
   assert.equal(exits, 1);
+});
+
+test('partial sensor readings cannot replace the last valid pose', () => {
+  const {component, context} = setup();
+  const send = (alpha, beta, gamma) => context.window.dispatchEvent(
+    Object.assign(new Event('deviceorientation'), {alpha, beta, gamma}));
+  send(0, 0, 0);
+  assert.equal(component.gyro.a, 0);
+  const pose = component.gyro;
+  send(4, null, 8);
+  send(1, 2, undefined);
+  send(NaN, 2, 3);
+  assert.equal(component.gyro, pose);
+});
+
+test('modern orientation changes include a return to zero degrees', () => {
+  const orientation = Object.assign(new EventTarget(), {angle: 90});
+  const {component, context} = setup({orientation});
+  context.window.orientation = 90;
+  assert.equal(component.screenOrient, 90);
+  orientation.angle = 0;
+  orientation.dispatchEvent(new Event('change'));
+  assert.equal(component.screenOrient, 0);
+});
+
+test('reopening while a stale wake lock releases starts a fresh request', async () => {
+  const ui = setup();
+  let finish;
+  ui.click();
+  ui.click();
+  ui.pending[0]({release: () => new Promise(resolve => { finish = resolve; })});
+  await flush();
+  ui.click();
+  finish();
+  await flush();
+  assert.equal(ui.pending.length, 2);
 });
