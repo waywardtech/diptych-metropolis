@@ -396,13 +396,14 @@ AFRAME.registerComponent('stereo-sbs', {
     this._q1=new THREE.Quaternion(-Math.sqrt(0.5),0,0,Math.sqrt(0.5));
     this._quat=new THREE.Quaternion();
     window.addEventListener('deviceorientation', e=>{
-      if (e.alpha===null || e.alpha===undefined) return;
+      if (!Number.isFinite(e.alpha) || !Number.isFinite(e.beta) || !Number.isFinite(e.gamma)) return;
       this.gyro={a:THREE.MathUtils.degToRad(e.alpha),
                  b:THREE.MathUtils.degToRad(e.beta),
                  g:THREE.MathUtils.degToRad(e.gamma)};
     });
     const upd=()=>{ this.screenOrient=THREE.MathUtils.degToRad(
-      (screen.orientation && screen.orientation.angle) || window.orientation || 0); };
+      screen.orientation?.angle ?? window.orientation ?? 0); };
+    screen.orientation?.addEventListener?.('change', upd);
     window.addEventListener('orientationchange', upd); upd();
 
     // toggle button (also keyboard 'S' on desktop)
@@ -424,12 +425,17 @@ AFRAME.registerComponent('stereo-sbs', {
       }
       if (pending || (lock && !lock.released) || !navigator.wakeLock) return;
       pending=true;
+      let stale=false;
       try{
         const next=await navigator.wakeLock.request('screen');
         if (wantsLock()) lock=next;
-        else await next.release();
+        else { stale=true; await next.release(); }
       }catch{ /* Screen wake lock is optional. */ }
-      finally{ pending=false; }
+      finally{
+        pending=false;
+        // Reopening during release was suppressed by the pending guard.
+        if (stale && wantsLock()) void syncLock();
+      }
     };
     const leaveFullscreen=()=>{
       if (ownsFullscreen && document.fullscreenElement===document.documentElement)
